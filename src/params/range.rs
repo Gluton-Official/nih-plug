@@ -22,6 +22,12 @@ pub enum FloatRange {
         factor: f32,
         center: f32,
     },
+    /// The range is logarithmically distributed between `min` and `max`, widening the start of the range
+    /// and shrinking the end.
+    Logarithmic {
+        min: f32,
+        max: f32,
+    },
     /// A reversed range that goes from high to low instead of from low to high.
     Reversed(&'static FloatRange),
 }
@@ -94,6 +100,9 @@ impl FloatRange {
                     (1.0 - inverted_scaled_proportion.powf(*factor)) * 0.5
                 }
             }
+            FloatRange::Logarithmic { min, max } => {
+                (plain / min).ln() / (max / min).ln()
+            }
             FloatRange::Reversed(range) => 1.0 - range.normalize(plain),
         }
     }
@@ -126,6 +135,9 @@ impl FloatRange {
 
                 (skewed_proportion * (max - min)) + min
             }
+            FloatRange::Logarithmic { min, max } => {
+                min * (normalized * (max / min).ln()).exp()
+            }
             FloatRange::Reversed(range) => range.unnormalize(1.0 - normalized),
         }
     }
@@ -140,7 +152,8 @@ impl FloatRange {
         match self {
             FloatRange::Linear { min, max }
             | FloatRange::Skewed { min, max, .. }
-            | FloatRange::SymmetricalSkewed { min, max, .. } => {
+            | FloatRange::SymmetricalSkewed { min, max, .. }
+            | FloatRange::Logarithmic { min, max } => {
                 let normalized_naive_step_size = if finer { 0.005 } else { 0.02 };
                 let naive_step =
                     self.unnormalize(self.normalize(from) - normalized_naive_step_size);
@@ -166,7 +179,8 @@ impl FloatRange {
         match self {
             FloatRange::Linear { min, max }
             | FloatRange::Skewed { min, max, .. }
-            | FloatRange::SymmetricalSkewed { min, max, .. } => {
+            | FloatRange::SymmetricalSkewed { min, max, .. }
+            | FloatRange::Logarithmic { min, max } => {
                 let normalized_naive_step_size = if finer { 0.005 } else { 0.02 };
                 let naive_step =
                     self.unnormalize(self.normalize(from) + normalized_naive_step_size);
@@ -189,7 +203,8 @@ impl FloatRange {
         match self {
             FloatRange::Linear { min, max }
             | FloatRange::Skewed { min, max, .. }
-            | FloatRange::SymmetricalSkewed { min, max, .. } => {
+            | FloatRange::SymmetricalSkewed { min, max, .. }
+            | FloatRange::Logarithmic { min, max } => {
                 ((value / step_size).round() * step_size).clamp(*min, *max)
             }
             FloatRange::Reversed(range) => range.snap_to_step(value, step_size),
@@ -202,7 +217,8 @@ impl FloatRange {
         match self {
             FloatRange::Linear { min, max }
             | FloatRange::Skewed { min, max, .. }
-            | FloatRange::SymmetricalSkewed { min, max, .. } => {
+            | FloatRange::SymmetricalSkewed { min, max, .. }
+            | FloatRange::Logarithmic { min, max } => {
                 nih_debug_assert!(
                     min < max,
                     "The range minimum ({}) needs to be less than the range maximum ({}) and they \
@@ -319,6 +335,13 @@ mod tests {
         }
     }
 
+    const fn make_logarithmic_float_range() -> FloatRange {
+        FloatRange::Logarithmic {
+            min: 10.0,
+            max: 20.0,
+        }
+    }
+
     #[test]
     fn step_size() {
         // These are weird step sizes, but if it works here then it will work for anything
@@ -414,6 +437,23 @@ mod tests {
         fn range_unnormalize_float() {
             let range = make_symmetrical_skewed_float_range(FloatRange::skew_factor(-2.0));
             assert_eq!(range.unnormalize(0.951801), 17.5);
+        }
+    }
+
+    mod logarithmic {
+        use super::*;
+
+        #[test]
+        fn range_normalize_float() {
+            let range = make_logarithmic_float_range();
+            assert_eq!(range.normalize(17.5), 0.8073549);
+
+        }
+
+        #[test]
+        fn range_unnormalize_float() {
+            let range = make_logarithmic_float_range();
+            assert_eq!(range.unnormalize(0.8073549), 17.5);
         }
     }
 
